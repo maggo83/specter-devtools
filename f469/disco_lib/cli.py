@@ -209,7 +209,7 @@ def _add_flash(commands):
     parser.add_argument(
         "--include-fs",
         action="store_true",
-        help="Also fail if the internal filesystem changed (smart mode)",
+        help="Also fail if the record store changed (smart mode)",
     )
     _bind(parser, flash_commands.flash_verify, "file", "addr", "smart", "include_fs")
     parser = _parser(subcommands, "program", flash_commands.flash_program, ["flash", "program"])

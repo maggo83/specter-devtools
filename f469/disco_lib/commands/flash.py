@@ -28,21 +28,26 @@ def flash():
         Same layout as Bank 1
 
     \b
-    Filesystem Preservation:
-      MicroPython firmware files typically have zeros between code regions
-      to preserve the internal filesystem during updates. Zero regions
-      won't overwrite existing flash data when programmed.
+    Specter DIY Layout:
+      Sectors 0-1:  startup (0x08000000 - 0x08007FFF)
+      Sectors 2-3:  record store, written at runtime (0x08008000 - 0x0800FFFF)
+      Sector 4 on:  application (0x08010000)
+
+    \b
+    Blank Gaps:
+      Full images have blank (0x00 or 0xFF) gaps between code regions,
+      for example over the record store.
       Use 'disco flash analyze <file>' to see the firmware layout.
 
     \b
     Programming Addresses:
-      0x08000000  Full image (bootloader + firmware, preserves filesystem)
-      0x08020000  Main firmware only (default for 'program' command)
+      0x08000000  Full image (startup + record store gap + application)
+      0x08010000  Application only (default for 'program' command)
 
     \b
     Examples:
       disco flash analyze firmware.bin             # Show firmware layout
-      disco flash program firmware.bin             # Flash to 0x08020000
+      disco flash program firmware.bin             # Flash to 0x08010000
       disco flash program full.bin --addr 0x08000000
       disco flash erase                            # Requires confirmation
 
@@ -300,7 +305,7 @@ def flash_read(file: str, addr: str, size: str):
     \b
     Examples:
       disco flash read backup.bin                        # Full 2MB flash
-      disco flash read firmware.bin --addr 0x08020000 --size 0x100000
+      disco flash read firmware.bin --addr 0x08010000 --size 0x100000
     """
     file = os.path.abspath(file)
 
@@ -346,15 +351,15 @@ def flash_verify(file: str, addr: str | None, smart: bool, include_fs: bool):
     """Verify flash contents against file.
 
     By default uses smart verification: code regions must match, zero-padded
-    gaps are skipped, and the internal filesystem (0x08008000-0x0801FFFF) is
-    reported separately, because the firmware writes settings there once it
-    runs. Use --include-fs to fail on filesystem changes too, or --full for a
-    strict byte-by-byte OpenOCD verify.
+    gaps are skipped, and code in the record store (0x08008000-0x0800FFFF) is
+    reported separately, because the firmware writes records there once it
+    runs. Use --include-fs to fail on record store changes too, or --full for
+    a strict byte-by-byte OpenOCD verify.
 
     \b
     Examples:
       disco flash verify firmware.bin
-      disco flash verify firmware.bin --include-fs   # Filesystem must match too
+      disco flash verify firmware.bin --include-fs   # Record store must match too
       disco flash verify firmware.bin --full         # Strict verify
       disco flash verify bootloader.bin --addr 0x08000000
     """
@@ -384,16 +389,16 @@ def flash_verify(file: str, addr: str | None, smart: bool, include_fs: bool):
             result = {"code": flash_backend.verify_firmware(get_ocd(), file, addr_int, smart), "fs": None}
 
     if result["fs"] is True:
-        console.echo("Filesystem: unchanged since flashing")
+        console.echo("Record store: unchanged since flashing")
     elif result["fs"] is False:
-        console.secho("Filesystem: changed since flashing (expected once the firmware has run)", fg="yellow")
+        console.secho("Record store: changed since flashing (expected once the firmware has run)", fg="yellow")
 
     if result["code"] and not (include_fs and result["fs"] is False):
         console.secho("Verification PASSED!", fg="green")
         return
     console.secho("Verification FAILED!", fg="red")
     if result["code"]:
-        console.echo("Code regions match; only the filesystem differs (--include-fs).")
+        console.echo("Code regions match; only the record store differs (--include-fs).")
     elif internal_zeros and not smart:
         console.echo()
         console.secho("Hint: File has zeros between code regions.", fg="yellow")
@@ -564,7 +569,7 @@ def flash_program(file: str, addr: str | None, force: bool, verify: bool, reset:
 
     Flash address is auto-detected based on firmware layout:
       - Initial/full images (with bootloader) -> 0x08000000
-      - Upgrade images (main firmware only) -> 0x08020000
+      - Upgrade images (application only) -> 0x08010000
 
     Use --addr to override, requires --force if it conflicts with auto-detect.
 

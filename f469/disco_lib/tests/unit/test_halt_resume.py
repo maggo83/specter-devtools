@@ -188,7 +188,7 @@ class TestCheckCommandResumes:
 
     def test_check_resumes_on_error(self, ocd_mock):
         """check should resume even if a command fails."""
-        ocd_mock.set_error_on("mdw 0x08020000", Exception("read failed"))
+        ocd_mock.set_error_on("mdw 0x08010000", Exception("read failed"))
         runner = CliRunner()
         with pytest.raises(Exception, match="read failed"):
             runner.invoke(check)

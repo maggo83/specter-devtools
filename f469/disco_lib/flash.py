@@ -18,6 +18,10 @@ QSPI_ADAPTER_SPEED_KHZ = 500
 DEFAULT_ADAPTER_SPEED_KHZ = 2000
 
 
+FLASH_START = diagnostics.FLASH_START
+APP_START = diagnostics.FIRMWARE_START
+
+
 def _tcl_path(filepath: str) -> str:
     filepath = os.path.abspath(filepath)
     if "{" in filepath or "}" in filepath:
@@ -144,16 +148,14 @@ def program_qspi(
 
 
 def _is_blank_chunk(chunk: bytes) -> bool:
-    """Check if chunk is blank (all 0x00).
+    """Check if chunk is blank: all 0x00 (objcopy gap padding) or all 0xFF (erased flash).
 
-    Note: We check for 0x00 (zeros) rather than 0xFF (erased flash) because
-    MicroPython firmware uses zeros as padding between code regions to preserve
-    the internal filesystem. When flashed, zero bytes don't overwrite existing
-    flash content in smart programming modes, while 0xFF would.
+    Blank chunks separate the code regions of a full image; they are not
+    verified, because the firmware may write there at runtime.
     """
     if not chunk:
         return True
-    return all(b == 0x00 for b in chunk)
+    return chunk.count(chunk[0]) == len(chunk) and chunk[0] in (0x00, 0xFF)
 
 
 def analyze_firmware(filepath: str, chunk_size: int = 4096) -> List[Tuple[int, int, bool]]:
@@ -235,26 +237,26 @@ def detect_flash_address(regions: List[Tuple[int, int, bool]], fs_preservation: 
     """Auto-detect correct flash address based on firmware layout.
 
     Returns:
-        0x08000000 for initial/full images (with bootloader)
-        0x08020000 for upgrade images (main firmware only)
+        FLASH_START for initial/full images (with bootloader)
+        APP_START for upgrade images (main firmware only)
     """
     code_regions = [(s, e) for s, e, has_data in regions if has_data]
 
     # Single code region without fs preservation = upgrade firmware
     if len(code_regions) == 1 and not fs_preservation:
-        return 0x08020000
+        return APP_START
 
     # Multiple regions with gaps = initial firmware
     if fs_preservation:
-        return 0x08000000
+        return FLASH_START
 
-    # Has small bootloader-like region at start = initial
-    for start, end, has_data in regions:
-        if has_data and start < 0x20000 and (end - start) <= 0x10000:
-            return 0x08000000
+    # Has a startup-like region before the application = initial
+    for _start, end, has_data in regions:
+        if has_data and end <= APP_START - FLASH_START:
+            return FLASH_START
 
-    # Default to 0x08020000 (safer - won't overwrite bootloader)
-    return 0x08020000
+    # Default to the application (safer - won't overwrite startup or records)
+    return APP_START
 
 
 def generate_fingerprint(filepath: str) -> Dict[str, Any]:
@@ -373,7 +375,7 @@ def test_runtime(ocd: OpenOCD, ser: SerialDevice) -> Dict[str, bool | None]:
 def program_firmware(
     ocd: OpenOCD,
     filepath: str,
-    addr: int = 0x08020000,
+    addr: int = APP_START,
     verify: bool = False,
     reset: bool = True,
     timeout: int = 0,
@@ -383,7 +385,7 @@ def program_firmware(
     Args:
         ocd: OpenOCD instance (must be running)
         filepath: Path to firmware file
-        addr: Flash address (default 0x08020000)
+        addr: Flash address (default APP_START)
         verify: Verify after programming
         reset: Reset after programming
         timeout: Timeout in seconds (0=auto)
@@ -418,9 +420,9 @@ def program_firmware(
     return "programming finished" in result_lower or "verified ok" in result_lower
 
 
-# Internal MicroPython filesystem (FLASH_FS, sectors 2-4): firmware writes it at runtime.
-FS_START = 0x08008000
-FS_END = 0x08020000
+# Record store (sectors 2-3): the firmware writes it at runtime.
+FS_START = diagnostics.RECORDS_START
+FS_END = APP_START
 
 
 def _split_at_fs(code_regions: List[Tuple[int, int]], addr: int) -> Tuple[list, list]:

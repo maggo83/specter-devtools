@@ -6,7 +6,7 @@ from ..ocd_provider import get_ocd
 from .. import cpu as cpu_backend
 from .. import memory
 from .. import flash as flash_backend
-from ..diagnostics import is_rdp_enabled
+from ..diagnostics import FIRMWARE_START, is_rdp_enabled
 
 
 def check(no_resume: bool):
@@ -28,8 +28,8 @@ def check(no_resume: bool):
             console.secho("\n2. Vector Table (0x08000000)", fg="yellow")
             console.echo(memory.read_words(get_ocd(), 0x08000000, 4))
 
-            console.secho("\n3. Firmware Area (0x08020000)", fg="yellow")
-            console.echo(memory.read_words(get_ocd(), 0x08020000, 4))
+            console.secho(f"\n3. Firmware Area ({FIRMWARE_START:#010x})", fg="yellow")
+            console.echo(memory.read_words(get_ocd(), FIRMWARE_START, 4))
 
             console.secho("\n4. RAM Check (0x20000000)", fg="yellow")
             console.echo(memory.read_words(get_ocd(), 0x20000000, 4))

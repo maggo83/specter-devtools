@@ -7,6 +7,7 @@ from .. import console
 from ..ocd_provider import get_ocd
 from .. import cpu as cpu_backend
 from .. import memory
+from ..diagnostics import FIRMWARE_START
 
 
 def mem():
@@ -18,7 +19,7 @@ def mem():
     \b
     STM32F469 Memory Map:
       0x08000000  Flash (2MB) - Bootloader starts here
-      0x08020000  Firmware area (when using USE_DBOOT bootloader)
+      0x08010000  Application (Specter DIY layout)
       0x20000000  SRAM (320KB)
       0x40000000  Peripherals
       0xE0000000  Cortex-M4 internal (SysTick, NVIC, etc.)
@@ -61,8 +62,8 @@ def mem_vectors(fw: bool):
     """Show vector table (bootloader or firmware)."""
     with get_ocd().ensure_running(), cpu_backend.halted(get_ocd()):
         if fw:
-            console.secho("=== Vector Table @ 0x08020000 (Firmware) ===", fg="blue")
-            console.echo(memory.read_words(get_ocd(), 0x08020000, 8))
+            console.secho(f"=== Vector Table @ {FIRMWARE_START:#010x} (Firmware) ===", fg="blue")
+            console.echo(memory.read_words(get_ocd(), FIRMWARE_START, 8))
         else:
             console.secho("=== Vector Table @ 0x08000000 (Bootloader) ===", fg="blue")
             vectors = memory.read_vectors(get_ocd(), 0x08000000)
@@ -106,7 +107,7 @@ def mem_save(file: str, addr: str, size: str):
     \b
     Examples:
       disco mem save flash.bin 0x08000000 0x200000    # Dump all flash (2MB)
-      disco mem save firmware.bin 0x08020000 0x100000 # Dump firmware area
+      disco mem save firmware.bin 0x08010000 0x100000 # Dump firmware area
       disco mem save ram.bin 0x20000000 0x50000       # Dump SRAM
     """
     # Parse address

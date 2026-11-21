@@ -18,10 +18,12 @@ from .openocd import OpenOCD
 from .serial import SerialDevice
 from .ykush import Ykush, YkushNotFoundError, YkushNoDevicesError, YkushError
 
-# Memory regions (STM32F469)
+# Memory regions (STM32F469). Specter DIY internal flash: startup in
+# sectors 0-1, the record store in sectors 2-3, the application from sector 4.
 FLASH_START = 0x08000000
 FLASH_END = 0x08200000
-FIRMWARE_START = 0x08020000
+RECORDS_START = 0x08008000
+FIRMWARE_START = 0x08010000
 RAM_START = 0x20000000
 RAM_END = 0x20060000  # 384KB SRAM
 

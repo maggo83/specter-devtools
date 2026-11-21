@@ -1,4 +1,4 @@
-"""Smart verify judges the internal filesystem separately from firmware code."""
+"""Smart verify judges the record store separately from firmware code."""
 
 from disco_lib.testing import CliRunner
 
@@ -40,11 +40,11 @@ class FlashOCD:
 
 
 def _image():
-    """A MockUI-like full image: vector table, gap, filesystem data, gap, firmware."""
+    """A full image: vector table, gap, record data, gap, firmware."""
     image = bytearray(256 * KB)
     image[0:16 * KB] = b"\x11" * (16 * KB)                    # 0x08000000 code
-    image[32 * KB:36 * KB] = b"\x22" * (4 * KB)               # 0x08008000 FAT start
-    image[48 * KB:256 * KB] = b"\x33" * (208 * KB)            # FS data + firmware
+    image[32 * KB:36 * KB] = b"\x22" * (4 * KB)               # 0x08008000 record store
+    image[48 * KB:256 * KB] = b"\x33" * (208 * KB)            # records + firmware
     return bytes(image)
 
 
@@ -60,34 +60,34 @@ def _verify(tmp_path, flash, *args):
     return result, ocd
 
 
-def test_code_regions_are_split_at_the_filesystem_window():
+def test_code_regions_are_split_at_the_record_store():
     outside, inside = flash_backend._split_at_fs([(0, 16 * KB), (32 * KB, 36 * KB), (48 * KB, 256 * KB)], 0x08000000)
 
-    assert outside == [(0, 16 * KB), (128 * KB, 256 * KB)]
-    assert inside == [(32 * KB, 36 * KB), (48 * KB, 128 * KB)]
+    assert outside == [(0, 16 * KB), (64 * KB, 256 * KB)]
+    assert inside == [(32 * KB, 36 * KB), (48 * KB, 64 * KB)]
 
 
-def test_passes_when_only_the_filesystem_changed(tmp_path):
+def test_passes_when_only_the_record_store_changed(tmp_path):
     flash = bytearray(_image())
-    flash[50 * KB] = 0x7F  # firmware wrote a setting into the filesystem
+    flash[50 * KB] = 0x7F  # firmware wrote a record
 
     result, ocd = _verify(tmp_path, flash)
 
     assert result.exit_code == 0, result.output
-    assert "Filesystem: changed since flashing" in result.output
+    assert "Record store: changed since flashing" in result.output
     assert "PASSED" in result.output
     assert "(auto-detected)" in result.output
     assert not ocd.halted
 
 
-def test_include_fs_fails_on_a_changed_filesystem(tmp_path):
+def test_include_fs_fails_on_a_changed_record_store(tmp_path):
     flash = bytearray(_image())
     flash[50 * KB] = 0x7F
 
     result, _ = _verify(tmp_path, flash, "--include-fs")
 
     assert result.exit_code == 1
-    assert "only the filesystem differs" in result.output
+    assert "only the record store differs" in result.output
 
 
 def test_fails_when_firmware_code_differs(tmp_path):
@@ -101,8 +101,18 @@ def test_fails_when_firmware_code_differs(tmp_path):
     assert not ocd.halted
 
 
-def test_unchanged_image_reports_an_unchanged_filesystem(tmp_path):
+def test_unchanged_image_reports_an_unchanged_record_store(tmp_path):
     result, _ = _verify(tmp_path, _image())
 
     assert result.exit_code == 0
-    assert "Filesystem: unchanged since flashing" in result.output
+    assert "Record store: unchanged since flashing" in result.output
+
+
+def test_sector_4_is_application_code(tmp_path):
+    flash = bytearray(_image())
+    flash[70 * KB] = 0x00  # 0x08011800, inside the application
+
+    result, _ = _verify(tmp_path, flash)
+
+    assert result.exit_code == 1
+    assert "FAILED" in result.output

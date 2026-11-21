@@ -142,8 +142,9 @@ disco repl cp local.py :/main.py
 
 | Region      | Address    | Size  |
 |-------------|------------|-------|
-| Bootloader  | 0x08000000 | 128K  |
-| Firmware    | 0x08020000 | 1.75M |
+| Startup     | 0x08000000 | 32K   |
+| Records     | 0x08008000 | 32K   |
+| Firmware    | 0x08010000 | 1.69M |
 | RAM         | 0x20000000 | 320K  |
 | SDRAM       | 0xC0000000 | 16M   |
 """

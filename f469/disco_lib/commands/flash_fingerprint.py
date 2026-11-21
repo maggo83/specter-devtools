@@ -94,7 +94,7 @@ def fingerprint_create(file: str, output: str):
     fp = flash_backend.generate_fingerprint(file)
 
     # Get flash address from fingerprint
-    flash_addr_str = fp.get("static", {}).get("flash_address", "0x08020000")
+    flash_addr_str = fp.get("static", {}).get("flash_address", f"{flash_backend.APP_START:#010x}")
     flash_addr = int(flash_addr_str, 16)
     console.echo(f"Flash address: {flash_addr_str} (auto-detected)")
 
@@ -137,7 +137,7 @@ def fingerprint_update(file: str, output: str):
     fp = flash_backend.generate_fingerprint(file)
 
     # Get flash address from fingerprint
-    flash_addr_str = fp.get("static", {}).get("flash_address", "0x08020000")
+    flash_addr_str = fp.get("static", {}).get("flash_address", f"{flash_backend.APP_START:#010x}")
     flash_addr = int(flash_addr_str, 16)
     console.echo(f"Flash address: {flash_addr_str} (auto-detected)")
 
@@ -212,7 +212,7 @@ def fingerprint_test(fingerprint_file: str, static_only: bool):
             flash_addr = int(flash_addr_str, 16)
             console.echo(f"Flash address: {flash_addr_str} (from fingerprint)")
         else:
-            flash_addr_str = current.get("static", {}).get("flash_address", "0x08020000")
+            flash_addr_str = current.get("static", {}).get("flash_address", f"{flash_backend.APP_START:#010x}")
             flash_addr = int(flash_addr_str, 16)
             console.echo(f"Flash address: {flash_addr_str} (auto-detected)")
 

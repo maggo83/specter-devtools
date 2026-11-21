@@ -35,17 +35,16 @@ class TestAnalyzeFirmware:
     """Tests for analyze_firmware() - scans binary for code/zero regions.
 
     Chunks the file (default 4KB) and classifies each as:
-      - has_data=True: Contains at least one non-zero byte (code/data)
-      - has_data=False: All zeros (padding/preserved area)
+      - has_data=True: Contains code or data
+      - has_data=False: All 0x00 (gap padding) or all 0xFF (erased flash)
 
     Returns list of (start, end, has_data) tuples.
     """
 
     def test_all_code(self, tmp_path: Path):
         """File with all non-zero data = single code region."""
-        # 8KB of 0xFF (like erased flash with data)
         path = tmp_path / "test.bin"
-        path.write_bytes(b"\xff" * 8192)
+        path.write_bytes(b"\xa5" * 8192)
         regions = analyze_firmware(str(path), chunk_size=4096)
         assert len(regions) == 1
         assert regions[0] == (0, 8192, True)  # all code
@@ -61,7 +60,7 @@ class TestAnalyzeFirmware:
     def test_code_then_zeros(self, tmp_path: Path):
         """Code followed by zeros (trailing padding)."""
         # 4KB code + 4KB zeros
-        data = (b"\xff" * 4096) + (b"\x00" * 4096)
+        data = (b"\xa5" * 4096) + (b"\x00" * 4096)
         path = tmp_path / "test.bin"
         path.write_bytes(data)
         regions = analyze_firmware(str(path), chunk_size=4096)
@@ -71,7 +70,7 @@ class TestAnalyzeFirmware:
 
     def test_zeros_then_code(self, tmp_path: Path):
         """Zeros followed by code (unusual but valid)."""
-        data = (b"\x00" * 4096) + (b"\xff" * 4096)
+        data = (b"\x00" * 4096) + (b"\xa5" * 4096)
         path = tmp_path / "test.bin"
         path.write_bytes(data)
         regions = analyze_firmware(str(path), chunk_size=4096)
@@ -86,7 +85,7 @@ class TestAnalyzeFirmware:
         bootloader | zeros (filesystem) | main firmware
         """
         # 4KB code + 8KB zeros + 4KB code
-        data = (b"\xff" * 4096) + (b"\x00" * 8192) + (b"\xff" * 4096)
+        data = (b"\xa5" * 4096) + (b"\x00" * 8192) + (b"\xa5" * 4096)
         path = tmp_path / "test.bin"
         path.write_bytes(data)
         regions = analyze_firmware(str(path), chunk_size=4096)
@@ -94,6 +93,21 @@ class TestAnalyzeFirmware:
         assert regions[0] == (0, 4096, True)       # bootloader
         assert regions[1] == (4096, 12288, False)  # preserved area
         assert regions[2] == (12288, 16384, True)  # main firmware
+
+    def test_erased_flash_gap_is_blank(self, tmp_path: Path):
+        """An all-0xFF gap separates code regions like a zero gap."""
+        data = (b"\xa5" * 4096) + (b"\xff" * 8192) + (b"\xa5" * 4096)
+        path = tmp_path / "test.bin"
+        path.write_bytes(data)
+        regions = analyze_firmware(str(path), chunk_size=4096)
+        assert regions == [(0, 4096, True), (4096, 12288, False), (12288, 16384, True)]
+
+    def test_mixed_zero_and_erased_chunk_counts_as_code(self, tmp_path: Path):
+        """A chunk mixing 0x00 and 0xFF bytes is data, not a gap."""
+        path = tmp_path / "test.bin"
+        path.write_bytes(b"\x00" * 2048 + b"\xff" * 2048)
+        regions = analyze_firmware(str(path), chunk_size=4096)
+        assert regions == [(0, 4096, True)]
 
     def test_single_nonzero_byte_counts_as_code(self, tmp_path: Path):
         """Chunk with even one non-zero byte is classified as code."""
@@ -108,7 +122,7 @@ class TestAnalyzeFirmware:
     def test_small_chunk_size(self, tmp_path: Path):
         """Smaller chunk size gives finer granularity."""
         # 2 bytes code + 2 bytes zeros
-        data = b"\xff\xff\x00\x00"
+        data = b"\xa5\xa5\x00\x00"
         path = tmp_path / "test.bin"
         path.write_bytes(data)
         regions = analyze_firmware(str(path), chunk_size=2)
@@ -119,7 +133,7 @@ class TestAnalyzeFirmware:
     def test_file_not_aligned_to_chunk(self, tmp_path: Path):
         """Handles files not evenly divisible by chunk size."""
         # 5000 bytes (not divisible by 4096)
-        data = b"\xff" * 5000
+        data = b"\xa5" * 5000
         path = tmp_path / "test.bin"
         path.write_bytes(data)
         regions = analyze_firmware(str(path), chunk_size=4096)
@@ -265,7 +279,7 @@ class TestAnalyzeFirmwareErrors:
     def test_tiny_file(self, tmp_path: Path):
         """Single byte file should still work."""
         path = tmp_path / "tiny.bin"
-        path.write_bytes(b"\xff")
+        path.write_bytes(b"\xa5")
         regions = analyze_firmware(str(path))
         assert len(regions) == 1
         assert regions[0] == (0, 1, True)
@@ -607,13 +621,13 @@ class TestDetectFlashAddress:
 
     Returns:
         0x08000000 for initial/full images (with bootloader)
-        0x08020000 for upgrade images (main firmware only)
+        0x08010000 for upgrade images (main firmware only)
     """
 
     def test_single_code_region_no_fs(self):
-        """Single code region without fs preservation = upgrade (0x08020000)."""
+        """Single code region without fs preservation = upgrade (0x08010000)."""
         regions = [(0, 1024 * 1024, True)]  # 1MB code
-        assert detect_flash_address(regions, fs_preservation=False) == 0x08020000
+        assert detect_flash_address(regions, fs_preservation=False) == 0x08010000
 
     def test_fs_preservation_pattern(self):
         """Filesystem preservation pattern = initial (0x08000000)."""
@@ -630,25 +644,25 @@ class TestDetectFlashAddress:
             (0, 0x8000, True),            # 32KB bootloader
             (0x8000, 0x100000, True),     # Main code
         ]
-        # Has small region at start < 0x20000 and <= 0x10000 in size
+        # Has small region at start < 0x10000 and <= 0x10000 in size
         assert detect_flash_address(regions, fs_preservation=False) == 0x08000000
 
     def test_no_code_regions(self):
-        """No code regions (all zeros) = default 0x08020000."""
+        """No code regions (all zeros) = default 0x08010000."""
         regions = [(0, 0x100000, False)]  # All zeros
-        assert detect_flash_address(regions, fs_preservation=False) == 0x08020000
+        assert detect_flash_address(regions, fs_preservation=False) == 0x08010000
 
     def test_empty_regions_list(self):
-        """Empty regions list = default 0x08020000."""
+        """Empty regions list = default 0x08010000."""
         regions = []
-        assert detect_flash_address(regions, fs_preservation=False) == 0x08020000
+        assert detect_flash_address(regions, fs_preservation=False) == 0x08010000
 
     def test_large_single_region_at_start(self):
         """Large code region at start (> 64KB) = upgrade firmware."""
         regions = [(0, 0x100000, True)]  # 1MB, starts at 0, but too large for bootloader
         # This doesn't match bootloader pattern (size > 0x10000)
         # And no fs_preservation, so should be upgrade
-        assert detect_flash_address(regions, fs_preservation=False) == 0x08020000
+        assert detect_flash_address(regions, fs_preservation=False) == 0x08010000
 
     def test_multiple_regions_without_fs(self):
         """Multiple code regions but no fs preservation."""
@@ -656,7 +670,7 @@ class TestDetectFlashAddress:
             (0, 0x8000, True),      # Small first region
             (0x8000, 0x10000, True),  # Another code region
         ]
-        # Small first region < 0x20000 and <= 0x10000 = initial
+        # Small first region < 0x10000 and <= 0x10000 = initial
         assert detect_flash_address(regions, fs_preservation=False) == 0x08000000
 
 
